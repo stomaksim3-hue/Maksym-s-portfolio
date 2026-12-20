@@ -1,0 +1,1139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Smart Print Farm OS — GLB + Two-Way Google Sheets Sync</title>
+  <style>
+    :root {
+      --bg: #090d14;
+      --panel: #111827;
+      --panel-2: #0f172a;
+      --border: #1f2937;
+      --text: #e5e7eb;
+      --muted: #9ca3af;
+      --cyan: #22d3ee;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+
+    header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 20px; background: var(--panel); border-bottom: 1px solid var(--border); gap: 14px; flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 15px; white-space: nowrap; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--emerald); box-shadow: 0 0 10px var(--emerald); }
+    .tabs { display: flex; gap: 6px; background: var(--bg); padding: 4px; border-radius: 8px; border: 1px solid var(--border); }
+    .tab-btn {
+      background: transparent; color: var(--muted); border: none; padding: 7px 12px;
+      border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer; transition: 0.15s; white-space: nowrap;
+    }
+    .tab-btn.active { background: var(--cyan); color: #041318; }
+    .stats { display: flex; gap: 14px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+    .stats b { color: var(--text); font-size: 13px; }
+
+    .sync-bar {
+      display: flex; align-items: center; gap: 8px; padding: 8px 20px;
+      background: #0d1320; border-bottom: 1px solid var(--border); font-size: 12px; flex-wrap: wrap;
+    }
+    .sync-bar input {
+      flex: 1; min-width: 240px; margin-bottom: 0; padding: 6px 10px; font-size: 12px;
+      background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px;
+    }
+    .sync-btn {
+      background: var(--cyan); color: #041318; border: none; padding: 6px 12px;
+      border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap;
+    }
+    .sync-btn.secondary {
+      background: rgba(16,185,129,0.18); color: var(--emerald); border: 1px solid rgba(16,185,129,0.45);
+    }
+    .sync-status {
+      font-size: 11px; padding: 4px 8px; border-radius: 5px; white-space: nowrap;
+      background: #1f2937; color: var(--muted);
+    }
+    .sync-status.ok { background: rgba(16,185,129,0.18); color: var(--emerald); }
+    .sync-status.err { background: rgba(239,68,68,0.18); color: #fca5a5; }
+    .sync-status.loading { background: rgba(34,211,238,0.18); color: var(--cyan); }
+
+    .view { display: none; flex: 1; overflow: hidden; }
+    .view.active { display: flex; }
+
+    .calc-layout { display: grid; grid-template-columns: 380px 1fr; width: 100%; height: 100%; overflow: hidden; }
+    .calc-sidebar {
+      background: var(--panel); border-right: 1px solid var(--border);
+      padding: 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 11px;
+    }
+    .calc-main {
+      padding: 18px; overflow-y: auto; display: grid;
+      grid-template-columns: 1fr 1fr; gap: 16px; align-content: start;
+      background: radial-gradient(circle at top right, #111827, #090d14 60%);
+    }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 15px; }
+    .card.full-span { grid-column: 1 / -1; }
+    .card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 12px; }
+    .card h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin-bottom: 10px; }
+    .card-head h3 { margin-bottom: 0; }
+    .mode-switch { display: flex; gap: 4px; background: var(--bg); padding: 3px; border-radius: 7px; border: 1px solid var(--border); }
+    .mode-btn {
+      background: transparent; color: var(--muted); border: none; padding: 5px 12px;
+      border-radius: 5px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .mode-btn.active { background: var(--cyan); color: #041318; }
+    #part-viewer {
+      width: 100%; height: 265px; border-radius: 8px; overflow: hidden; position: relative;
+      background: radial-gradient(circle at center, #111827, #070b11); border: 1px solid var(--border);
+    }
+    .viewer-hud {
+      position: absolute; bottom: 10px; left: 12px; font-size: 11px; color: var(--muted);
+      background: rgba(17,24,39,0.82); padding: 4px 10px; border-radius: 5px; border: 1px solid var(--border);
+      pointer-events: none;
+    }
+    .dropzone {
+      border: 2px dashed #334155; border-radius: 8px; padding: 12px; text-align: center;
+      cursor: pointer; background: var(--bg); transition: border-color 0.2s; font-size: 12px; color: var(--muted);
+    }
+    .dropzone:hover { border-color: var(--cyan); color: var(--text); }
+    .dropzone img { max-width: 100%; max-height: 110px; border-radius: 6px; margin-top: 8px; display: none; margin-inline: auto; }
+    .presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
+    .preset-btn {
+      background: var(--bg); border: 1px solid var(--border); color: var(--text);
+      padding: 6px 5px; border-radius: 6px; font-size: 11px; cursor: pointer;
+    }
+    .preset-btn:hover { border-color: var(--cyan); }
+    label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+    input, select {
+      width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--border);
+      padding: 7px 9px; border-radius: 6px; font-size: 13px; margin-bottom: 6px;
+    }
+    .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    button.primary {
+      width: 100%; background: var(--cyan); color: #041318; border: none;
+      padding: 10px; border-radius: 7px; font-weight: 700; font-size: 13px; cursor: pointer;
+    }
+    button.emerald {
+      width: 100%; background: var(--emerald); color: #032116; border: none;
+      padding: 12px; border-radius: 7px; font-weight: 700; font-size: 14px; cursor: pointer;
+    }
+    button.emerald:disabled { background: #334155; color: #94a3b8; cursor: not-allowed; }
+    .rule-alert {
+      font-size: 12px; padding: 8px 10px; border-radius: 6px; margin-bottom: 10px; display: none; line-height: 1.4;
+    }
+    .rule-alert.error { display: block; background: rgba(239,68,68,0.15); border: 1px solid rgba(239,68,68,0.45); color: #fca5a5; }
+    .rule-alert.warn { display: block; background: rgba(245,158,11,0.15); border: 1px solid rgba(245,158,11,0.45); color: #fde68a; }
+    details summary { font-size: 12px; color: var(--muted); cursor: pointer; user-select: none; }
+    .price-big { font-size: 34px; font-weight: 800; color: var(--emerald); margin: 4px 0; }
+    .kv-list { display: flex; flex-direction: column; gap: 7px; font-size: 13px; margin-top: 8px; }
+    .kv { display: flex; justify-content: space-between; border-bottom: 1px dashed #1f2937; padding-bottom: 5px; }
+    .risk-badge { display: inline-block; padding: 2px 7px; border-radius: 5px; font-size: 11px; font-weight: 700; }
+    .risk-low { background: rgba(16,185,129,0.18); color: var(--emerald); }
+    .risk-med { background: rgba(245,158,11,0.18); color: var(--amber); }
+    .risk-high { background: rgba(239,68,68,0.18); color: var(--red); }
+
+    #scene-container { flex: 1; position: relative; background: radial-gradient(circle at center, #111827, #090d14); }
+    .hud-hint {
+      position: absolute; bottom: 14px; left: 16px; font-size: 12px; color: var(--muted);
+      background: rgba(17,24,39,0.8); padding: 6px 12px; border-radius: 6px; border: 1px solid var(--border);
+      pointer-events: none;
+    }
+    .speed-bar {
+      position: absolute; top: 14px; left: 16px; display: flex; gap: 6px;
+      background: rgba(17,24,39,0.85); padding: 6px; border-radius: 8px; border: 1px solid var(--border);
+    }
+    .speed-btn {
+      background: transparent; color: var(--muted); border: none; padding: 5px 10px;
+      border-radius: 5px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .speed-btn.active { background: var(--cyan); color: #051014; }
+    .farm-aside {
+      width: 390px; background: var(--panel); border-left: 1px solid var(--border);
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+    .section { padding: 12px 14px; border-bottom: 1px solid var(--border); }
+    .section-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    .section h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+    .btn-clear-all {
+      background: rgba(16,185,129,0.16); color: var(--emerald); border: 1px solid rgba(16,185,129,0.4);
+      padding: 4px 8px; border-radius: 5px; font-size: 11px; font-weight: 700; cursor: pointer;
+    }
+    .btn-clear-all:disabled { opacity: 0.35; cursor: not-allowed; }
+    .printers-list { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .p-card {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 7px; padding: 8px;
+      font-size: 11px; display: flex; flex-direction: column; gap: 4px;
+    }
+    .p-card.is-done { border-color: rgba(16,185,129,0.65); }
+    .p-card.needs-spool { border-color: rgba(245,158,11,0.75); box-shadow: 0 0 10px rgba(245,158,11,0.15); }
+    .p-head { display: flex; justify-content: space-between; font-weight: 700; align-items: center; }
+    .p-cap { font-size: 10px; color: var(--muted); }
+    .badge { font-size: 9px; padding: 2px 5px; border-radius: 4px; text-transform: uppercase; }
+    .b-idle { background: #1f2937; color: #9ca3af; }
+    .b-printing { background: rgba(34,211,238,0.18); color: var(--cyan); }
+    .b-done { background: rgba(16,185,129,0.18); color: var(--emerald); }
+    .b-spool { background: rgba(245,158,11,0.2); color: var(--amber); }
+    .progress { height: 4px; background: #1f2937; border-radius: 2px; overflow: hidden; }
+    .progress > div { height: 100%; background: var(--cyan); width: 0%; transition: width 0.2s; }
+    .btn-eject, .btn-swap {
+      margin-top: 2px; width: 100%; border: none; padding: 5px 6px; border-radius: 5px;
+      font-size: 10px; font-weight: 700; cursor: pointer;
+    }
+    .btn-eject { background: var(--emerald); color: #032116; }
+    .btn-swap { background: var(--amber); color: #241402; }
+    .swatch { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; border: 1px solid rgba(255,255,255,0.25); vertical-align: middle; }
+    .log-box { flex: 1; overflow-y: auto; padding: 10px 14px; font-size: 12px; display: flex; flex-direction: column; gap: 6px; }
+    .log-item { padding: 6px 8px; background: var(--bg); border-left: 3px solid var(--cyan); border-radius: 4px; line-height: 1.35; }
+    .log-item.done { border-left-color: var(--emerald); }
+    .log-item.queue, .log-item.warn { border-left-color: var(--amber); }
+    .log-item.err { border-left-color: var(--red); }
+    .log-time { color: var(--muted); font-size: 10px; margin-right: 6px; }
+
+    .inv-layout { width: 100%; height: 100%; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 18px; }
+    .inv-form { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr auto; gap: 10px; align-items: end; }
+    .inv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+    .spool-card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 9px; padding: 12px;
+      display: flex; flex-direction: column; gap: 6px; font-size: 12px;
+    }
+    .spool-top { display: flex; justify-content: space-between; align-items: center; font-weight: 700; }
+    .spool-bar { height: 6px; background: #1f2937; border-radius: 3px; overflow: hidden; }
+    .spool-bar > div { height: 100%; background: var(--cyan); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand"><div class="dot"></div> Smart Print Farm OS</div>
+    <div class="tabs">
+      <button class="tab-btn active" id="tab-calc" onclick="switchTab('calc')">1. AI Calculator + GLB</button>
+      <button class="tab-btn" id="tab-farm" onclick="switchTab('farm')">2. 3D Room (6 Printers)</button>
+      <button class="tab-btn" id="tab-inv" onclick="switchTab('inv')">3. Spool Warehouse (<span id="inv-count">21</span>)</button>
+    </div>
+    <div class="stats">
+      <span>Active: <b id="stat-active">0 / 6</b></span>
+      <span>Queue: <b id="stat-queue">0</b></span>
+      <span>Done: <b id="stat-done">0</b></span>
+      <span>Revenue: <b id="stat-rev" style="color:#10b981;">€0.00</b></span>
+    </div>
+  </header>
+
+  <div class="sync-bar">
+    <span style="color:var(--muted);white-space:nowrap;">Google Sheets API:</span>
+    <input id="sheets-url" type="url" placeholder="Paste Apps Script Web App URL (https://script.google.com/macros/s/.../exec)" oninput="saveSheetsUrl()" />
+    <button class="sync-btn" onclick="syncFromSheets()">↓ Pull from Sheet</button>
+    <button class="sync-btn secondary" onclick="pushAllStateToSheets()">↑ Push All State</button>
+    <span class="sync-status" id="sync-status">Local demo mode</span>
+  </div>
+
+  <!-- VIEW 1: AI CALCULATOR + GLB -->
+  <div class="view active" id="view-calc">
+    <div class="calc-layout">
+      <div class="calc-sidebar">
+        <div>
+          <label>Part photo or quick preset</label>
+          <div class="dropzone" onclick="document.getElementById('photo-input').click()">
+            <span id="drop-text">Click to upload photo (JPG/PNG)</span>
+            <img id="photo-preview" alt="Preview" />
+            <input type="file" id="photo-input" accept="image/*" style="display:none" onchange="handlePhotoUpload(event)" />
+          </div>
+          <div class="presets">
+            <button class="preset-btn" onclick="applyPreset('bracket')">Bracket</button>
+            <button class="preset-btn" onclick="applyPreset('enclosure')">Enclosure</button>
+            <button class="preset-btn" onclick="applyPreset('decor')">Figurine</button>
+          </div>
+        </div>
+
+        <div>
+          <label>Upload real 3D model (.GLB / .GLTF)</label>
+          <input type="file" id="glb-input" accept=".glb,.gltf" onchange="handleGlbUpload(event)" style="padding:6px;font-size:12px;" />
+          <div id="glb-info" style="font-size:11px;color:var(--cyan);min-height:14px;"></div>
+        </div>
+
+        <div class="row-2">
+          <div>
+            <label>Part name</label>
+            <input id="c-name" value="Mounting Bracket V2" oninput="recalculate()" />
+          </div>
+          <div>
+            <label>Material</label>
+            <select id="c-mat" onchange="refreshColorAvailability(); recalculate(); updatePartPreview();">
+              <option value="PETG">PETG (€0.04/g)</option>
+              <option value="PLA">PLA (€0.03/g)</option>
+              <option value="ABS">ABS (€0.05/g)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="row-2">
+          <div>
+            <label>Filament color</label>
+            <select id="c-color" onchange="updatePartPreview()"></select>
+          </div>
+          <div>
+            <label>Infill (%)</label>
+            <input id="c-infill" type="number" value="30" min="10" max="100" oninput="recalculate()" />
+          </div>
+        </div>
+
+        <div class="row-2">
+          <div>
+            <label>Max dimension (mm, max 250)</label>
+            <input id="c-size" type="number" value="85" min="20" max="400" oninput="recalcGlbVolumeIfNeeded(); recalculate(); updatePartPreview();" />
+          </div>
+          <div>
+            <label>Quantity (pcs)</label>
+            <input id="c-qty" type="number" value="1" min="1" max="20" oninput="recalculate()" />
+          </div>
+        </div>
+
+        <details>
+          <summary>Gemini API Settings (optional)</summary>
+          <div style="margin-top:8px;">
+            <label>Gemini API Key</label>
+            <input id="gemini-key" type="password" placeholder="AIza..." />
+          </div>
+        </details>
+
+        <button class="primary" onclick="runAIAnalysis()">Analyze with AI</button>
+      </div>
+
+      <div class="calc-main">
+        <div class="card full-span">
+          <div class="card-head">
+            <h3>Interactive 3D Part Viewer (Three.js + GLTFLoader)</h3>
+            <div class="mode-switch">
+              <button class="mode-btn active" id="mode-solid" onclick="setPartMode('solid')">Solid</button>
+              <button class="mode-btn" id="mode-wire" onclick="setPartMode('wireframe')">Wireframe</button>
+            </div>
+          </div>
+          <div id="part-viewer">
+            <div class="viewer-hud" id="viewer-hud">Bracket • ~85 mm • PETG • Black</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Quote Estimate</h3>
+          <div id="ai-status" style="font-size:12px;color:var(--cyan);margin-bottom:6px;">Mode: Instant Engineering Estimate (Demo)</div>
+          <div class="price-big" id="res-price">€18.50</div>
+          <div class="kv-list">
+            <div class="kv"><span>Volume (with infill %)</span><b id="res-vol">— cm³</b></div>
+            <div class="kv"><span>Est. weight (1 pc)</span><b id="res-weight">84 g</b></div>
+            <div class="kv"><span>Print time (1 pc)</span><b id="res-time">3.4 h</b></div>
+            <div class="kv"><span>Failure risk (AI QA)</span><span id="res-risk" class="risk-badge risk-low">Low (8%)</span></div>
+          </div>
+        </div>
+
+        <div class="card" style="display:flex;flex-direction:column;justify-content:space-between;">
+          <div>
+            <h3>Production Rules & Engineering Notes</h3>
+            <div id="rule-alert" class="rule-alert"></div>
+            <p id="res-notes" style="font-size:13px;line-height:1.5;color:#d1d5db;margin-bottom:14px;">
+              PETG with 30–40% infill is recommended for mechanical brackets. Compatible printers: P1, P2 (PETG only) or universal P5, P6.
+            </p>
+          </div>
+          <button class="emerald" id="btn-send-farm" onclick="sendToFarm()">Dispatch Order to 3D Farm →</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- VIEW 2: 3D ROOM -->
+  <div class="view" id="view-farm">
+    <div id="scene-container">
+      <div class="speed-bar">
+        <button class="speed-btn active" onclick="setSpeed(1, this)">1x</button>
+        <button class="speed-btn" onclick="setSpeed(10, this)">10x</button>
+        <button class="speed-btn" onclick="setSpeed(60, this)">60x (Demo)</button>
+      </div>
+      <div class="hud-hint">P1–P2: PETG | P3: ABS | P4: PLA | P5–P6: ALL • Drag: orbit • Scroll: zoom</div>
+    </div>
+
+    <aside class="farm-aside">
+      <div class="section">
+        <div class="section-head">
+          <h3>Printers (P1–P6)</h3>
+          <button class="btn-clear-all" id="btn-clear-all" onclick="clearAllDone()" disabled>Clear All Done (0)</button>
+        </div>
+        <div class="printers-list" id="printers-ui"></div>
+      </div>
+      <div class="log-box" id="log-box">
+        <div class="log-item"><span class="log-time">00:00</span>Farm initialized. All status changes sync to Google Sheets when connected.</div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- VIEW 3: WAREHOUSE -->
+  <div class="view" id="view-inv">
+    <div class="inv-layout">
+      <div class="card">
+        <h3>Add New Spool to Warehouse (writes to Google Sheets)</h3>
+        <div class="inv-form">
+          <div>
+            <label>Material</label>
+            <select id="new-mat">
+              <option value="PLA">PLA</option>
+              <option value="PETG">PETG</option>
+              <option value="ABS">ABS</option>
+            </select>
+          </div>
+          <div>
+            <label>Color</label>
+            <select id="new-color">
+              <option value="Black">Black</option>
+              <option value="White">White</option>
+              <option value="Gray">Gray</option>
+              <option value="Blue">Blue</option>
+              <option value="Red">Red</option>
+              <option value="Green">Green</option>
+              <option value="Orange">Orange</option>
+              <option value="Yellow">Yellow</option>
+            </select>
+          </div>
+          <div>
+            <label>Spool weight (g)</label>
+            <input id="new-weight" type="number" value="1000" min="100" max="2000" step="100" style="margin-bottom:0;" />
+          </div>
+          <div>
+            <label>Brand</label>
+            <input id="new-brand" value="eSun" style="margin-bottom:0;" />
+          </div>
+          <button class="primary" style="width:auto;padding:9px 16px;" onclick="addSpoolToWarehouse()">+ Add Spool</button>
+        </div>
+      </div>
+      <div class="inv-grid" id="inv-grid"></div>
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+
+  <script>
+    const MAX_PRINTER_MM = 250;
+    const STANDARD_SPOOL_G = 1000;
+    const ALL_COLORS = ['Black', 'White', 'Gray', 'Blue', 'Red', 'Green', 'Orange', 'Yellow'];
+    const COLOR_HEX = {
+      'Black': '#1f2937', 'White': '#f3f4f6', 'Gray': '#9ca3af', 'Blue': '#3b82f6',
+      'Red': '#ef4444', 'Green': '#10b981', 'Orange': '#f97316', 'Yellow': '#eab308'
+    };
+
+    function getSheetsUrl() { return (document.getElementById('sheets-url').value || '').trim(); }
+    function saveSheetsUrl() {
+      const url = getSheetsUrl();
+      if (url) localStorage.setItem('smart_farm_sheets_url', url);
+      else localStorage.removeItem('smart_farm_sheets_url');
+    }
+    function setSyncStatus(text, cls = '') {
+      const el = document.getElementById('sync-status');
+      el.textContent = text;
+      el.className = 'sync-status ' + cls;
+    }
+
+    async function postToSheets(payload, silent = false) {
+      const url = getSheetsUrl();
+      if (!url) return false;
+      try {
+        if (!silent) setSyncStatus('Writing to Sheet...', 'loading');
+        await fetch(url, {
+          method: 'POST', mode: 'no-cors', redirect: 'follow',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload)
+        });
+        if (!silent) setSyncStatus(`Synced: ${payload.action}`, 'ok');
+        return true;
+      } catch (err) {
+        if (!silent) setSyncStatus('Write failed', 'err');
+        console.error('Sheets POST error:', err);
+        return false;
+      }
+    }
+
+    async function syncFromSheets() {
+      const url = getSheetsUrl();
+      if (!url) { setSyncStatus('Enter Apps Script URL', 'err'); return; }
+      setSyncStatus('Pulling data...', 'loading');
+      try {
+        const res = await fetch(`${url}?action=getAll&t=${Date.now()}`, { redirect: 'follow' });
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error || 'Response error');
+
+        if (Array.isArray(data.warehouse) && data.warehouse.length > 0) {
+          warehouse.length = 0;
+          data.warehouse.forEach(s => {
+            warehouse.push({
+              id: s.id, mat: s.material, color: s.color,
+              weight: Number(s.weight_g), max: Number(s.max_g) || 1000, brand: s.brand || 'eSun'
+            });
+          });
+          renderWarehouse();
+          refreshColorAvailability();
+        }
+        setSyncStatus(`Connected (${warehouse.length} spools)`, 'ok');
+        addLog(`Pulled ${warehouse.length} spools from Google Sheets.`, 'done');
+      } catch (err) {
+        setSyncStatus('Read failed', 'err');
+        addLog('Could not read Sheet: ' + err.message, 'err');
+      }
+    }
+
+    async function pushAllStateToSheets() {
+      const url = getSheetsUrl();
+      if (!url) { setSyncStatus('Enter Apps Script URL', 'err'); return; }
+      setSyncStatus('Pushing state...', 'loading');
+      for (const p of printers) {
+        await postToSheets({
+          action: 'updatePrinter', id: p.id, status: p.status,
+          current_spool_id: p.spoolId || '',
+          current_order_id: p.order ? p.order.order_id : '',
+          progress: Math.round(p.progress)
+        }, true);
+      }
+      setSyncStatus('All printers pushed', 'ok');
+      addLog('All 6 printer states pushed to Google Sheets.', 'done');
+    }
+
+    function switchTab(tab) {
+      ['calc', 'farm', 'inv'].forEach(t => {
+        document.getElementById('tab-' + t).classList.toggle('active', t === tab);
+        document.getElementById('view-' + t).classList.toggle('active', t === tab);
+      });
+      setTimeout(() => { onWindowResize(); onPartViewerResize(); }, 50);
+    }
+
+    let spoolSeq = 22;
+    const warehouse = [
+      { id: 'S-01', mat: 'PETG', color: 'Black',  weight: 820,  max: 1000, brand: 'eSun' },
+      { id: 'S-02', mat: 'PETG', color: 'White',  weight: 950,  max: 1000, brand: 'eSun' },
+      { id: 'S-03', mat: 'PETG', color: 'Gray',   weight: 850,  max: 1000, brand: 'Prusament' },
+      { id: 'S-04', mat: 'PETG', color: 'Blue',   weight: 980,  max: 1000, brand: 'Devil Design' },
+      { id: 'S-05', mat: 'PETG', color: 'Red',    weight: 920,  max: 1000, brand: 'eSun' },
+      { id: 'S-06', mat: 'PETG', color: 'Orange', weight: 1000, max: 1000, brand: 'Prusament' },
+      { id: 'S-07', mat: 'PETG', color: 'Green',  weight: 760,  max: 1000, brand: 'Sunlu' },
+      { id: 'S-08', mat: 'PLA',  color: 'Black',  weight: 650,  max: 1000, brand: 'Bambu' },
+      { id: 'S-09', mat: 'PLA',  color: 'White',  weight: 1000, max: 1000, brand: 'Bambu' },
+      { id: 'S-10', mat: 'PLA',  color: 'Gray',   weight: 640,  max: 1000, brand: 'eSun' },
+      { id: 'S-11', mat: 'PLA',  color: 'Blue',   weight: 1000, max: 1000, brand: 'Sunlu' },
+      { id: 'S-12', mat: 'PLA',  color: 'Red',    weight: 1000, max: 1000, brand: 'Sunlu' },
+      { id: 'S-13', mat: 'PLA',  color: 'Green',  weight: 900,  max: 1000, brand: 'Prusament' },
+      { id: 'S-14', mat: 'PLA',  color: 'Yellow', weight: 1000, max: 1000, brand: 'eSun' },
+      { id: 'S-15', mat: 'ABS',  color: 'Black',  weight: 780,  max: 1000, brand: 'eSun' },
+      { id: 'S-16', mat: 'ABS',  color: 'White',  weight: 880,  max: 1000, brand: 'Devil Design' },
+      { id: 'S-17', mat: 'ABS',  color: 'Gray',   weight: 1000, max: 1000, brand: 'Prusament' },
+      { id: 'S-18', mat: 'ABS',  color: 'Red',    weight: 700,  max: 1000, brand: 'eSun' },
+      { id: 'S-19', mat: 'ABS',  color: 'Blue',   weight: 1000, max: 1000, brand: 'Sunlu' },
+      { id: 'S-20', mat: 'ABS',  color: 'Orange', weight: 1000, max: 1000, brand: 'eSun' },
+      { id: 'S-21', mat: 'ABS',  color: 'Yellow', weight: 1000, max: 1000, brand: 'eSun' }
+    ];
+
+    function refreshColorAvailability() {
+      const mat = document.getElementById('c-mat').value;
+      const sel = document.getElementById('c-color');
+      const current = sel.value;
+      sel.innerHTML = '';
+      ALL_COLORS.forEach(c => {
+        const has = warehouse.some(s => s.mat === mat && s.color === c && s.weight > 50);
+        const opt = document.createElement('option');
+        opt.value = c;
+        opt.textContent = has ? c : `${c} (out of stock)`;
+        sel.appendChild(opt);
+      });
+      sel.value = ALL_COLORS.includes(current) ? current : ALL_COLORS[0];
+    }
+
+    function renderWarehouse() {
+      document.getElementById('inv-count').textContent = warehouse.length;
+      const grid = document.getElementById('inv-grid');
+      grid.innerHTML = '';
+      warehouse.forEach(s => {
+        const pct = Math.round((s.weight / s.max) * 100);
+        const card = document.createElement('div');
+        card.className = 'spool-card';
+        card.innerHTML = `
+          <div class="spool-top">
+            <span><span class="swatch" style="background:${COLOR_HEX[s.color] || '#999'}"></span>${s.id} • ${s.mat}</span>
+            <span style="color:var(--muted);font-size:11px;">${s.brand}</span>
+          </div>
+          <div>Color: <b>${s.color}</b></div>
+          <div style="display:flex;justify-content:space-between;color:var(--muted);">
+            <span>Remaining</span><b style="color:${s.weight < 200 ? 'var(--amber)' : 'var(--text)'}">${Math.round(s.weight)} / ${s.max} g</b>
+          </div>
+          <div class="spool-bar"><div style="width:${pct}%;background:${s.weight < 200 ? 'var(--amber)' : 'var(--cyan)'}"></div></div>
+        `;
+        grid.appendChild(card);
+      });
+    }
+
+    function addSpoolToWarehouse() {
+      const mat = document.getElementById('new-mat').value;
+      const color = document.getElementById('new-color').value;
+      const weight = Math.max(100, parseInt(document.getElementById('new-weight').value) || 1000);
+      const brand = document.getElementById('new-brand').value || 'eSun';
+      const id = 'S-' + String(spoolSeq++).padStart(2, '0');
+      warehouse.unshift({ id, mat, color, weight, max: weight, brand });
+      renderWarehouse();
+      refreshColorAvailability();
+      postToSheets({ action: 'addSpool', id, material: mat, color, weight_g: weight, max_g: weight, brand, status: 'available' });
+      addLog(`Added spool <b>${id} (${mat}, ${color}, ${weight}g)</b> → synced to Sheets.`, 'done');
+    }
+
+    let uploadedBase64 = null;
+    let currentPresetKey = 'bracket';
+    let partViewMode = 'solid';
+    let isCustomGlbLoaded = false;
+    let glbRawVolumeUnits = null;
+    let loadedGlbVolumeCm3 = null;
+    let currentCalc = { name: 'Mounting Bracket V2', mat: 'PETG', color: 'Black', weight: 84, price: 18.5, time: 3.4, qty: 1, risk: 0.08, size: 85 };
+
+    const PRESETS = {
+      bracket: { name: 'Mounting Bracket V2', mat: 'PETG', infill: 35, size: 85 },
+      enclosure: { name: 'Sensor Enclosure', mat: 'ABS', infill: 25, size: 110 },
+      decor: { name: 'Figurine / Decor', mat: 'PLA', infill: 15, size: 130 }
+    };
+    const MAT_RATES = { PLA: 0.03, PETG: 0.04, ABS: 0.05 };
+    const MAT_DENSITY = { PLA: 1.24, PETG: 1.27, ABS: 1.04 };
+
+    function calculateObjectVolume(object) {
+      object.updateMatrixWorld(true);
+      let totalVolume = 0;
+      const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), cross = new THREE.Vector3();
+      object.traverse(child => {
+        if (!child.isMesh || !child.geometry || !child.geometry.attributes.position) return;
+        const pos = child.geometry.attributes.position;
+        const index = child.geometry.index;
+        const matrix = child.matrixWorld;
+        if (index) {
+          for (let i = 0; i < index.count; i += 3) {
+            v1.fromBufferAttribute(pos, index.getX(i)).applyMatrix4(matrix);
+            v2.fromBufferAttribute(pos, index.getX(i + 1)).applyMatrix4(matrix);
+            v3.fromBufferAttribute(pos, index.getX(i + 2)).applyMatrix4(matrix);
+            cross.crossVectors(v2, v3);
+            totalVolume += v1.dot(cross) / 6.0;
+          }
+        } else {
+          for (let i = 0; i < pos.count; i += 3) {
+            v1.fromBufferAttribute(pos, i).applyMatrix4(matrix);
+            v2.fromBufferAttribute(pos, i + 1).applyMatrix4(matrix);
+            v3.fromBufferAttribute(pos, i + 2).applyMatrix4(matrix);
+            cross.crossVectors(v2, v3);
+            totalVolume += v1.dot(cross) / 6.0;
+          }
+        }
+      });
+      return Math.abs(totalVolume);
+    }
+
+    function recalcGlbVolumeIfNeeded() {
+      if (!isCustomGlbLoaded || !glbRawVolumeUnits) return;
+      const targetMaxMm = Math.max(20, parseFloat(document.getElementById('c-size').value) || 85);
+      const mmPerUnit = targetMaxMm / 1.8;
+      loadedGlbVolumeCm3 = Math.max(0.5, (glbRawVolumeUnits * Math.pow(mmPerUnit, 3)) / 1000);
+    }
+
+    const gltfLoader = new THREE.GLTFLoader();
+    function handleGlbUpload(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const url = URL.createObjectURL(file);
+      document.getElementById('glb-info').textContent = 'Loading 3D model...';
+      gltfLoader.load(
+        url,
+        gltf => {
+          while (partGroup.children.length > 0) partGroup.remove(partGroup.children[0]);
+          const model = gltf.scene;
+          const box = new THREE.Box3().setFromObject(model);
+          const size = new THREE.Vector3(), center = new THREE.Vector3();
+          box.getSize(size); box.getCenter(center);
+          model.position.x -= center.x;
+          model.position.z -= center.z;
+          model.position.y -= box.min.y;
+          const maxDim = Math.max(size.x, size.y, size.z) || 1;
+          model.scale.multiplyScalar(1.8 / maxDim);
+
+          const colorName = document.getElementById('c-color').value || 'Black';
+          model.traverse(child => {
+            if (child.isMesh) {
+              child.material = new THREE.MeshStandardMaterial({
+                color: COLOR_HEX[colorName] || '#22d3ee',
+                roughness: 0.35, metalness: 0.15, wireframe: partViewMode === 'wireframe'
+              });
+            }
+          });
+          partGroup.add(model);
+          partGroup.scale.setScalar(1);
+
+          glbRawVolumeUnits = calculateObjectVolume(model);
+          isCustomGlbLoaded = true;
+          recalcGlbVolumeIfNeeded();
+
+          document.getElementById('c-name').value = file.name.replace(/\.(glb|gltf)$/i, '');
+          document.getElementById('glb-info').textContent = `✓ ${file.name} • ~${loadedGlbVolumeCm3.toFixed(1)} cm³`;
+          URL.revokeObjectURL(url);
+          recalculate();
+        },
+        undefined,
+        err => {
+          document.getElementById('glb-info').textContent = 'GLB Error: ' + err.message;
+          URL.revokeObjectURL(url);
+        }
+      );
+    }
+
+    function applyPreset(key) {
+      isCustomGlbLoaded = false;
+      glbRawVolumeUnits = null;
+      loadedGlbVolumeCm3 = null;
+      document.getElementById('glb-info').textContent = '';
+      currentPresetKey = key;
+      const p = PRESETS[key];
+      document.getElementById('c-name').value = p.name;
+      document.getElementById('c-mat').value = p.mat;
+      document.getElementById('c-infill').value = p.infill;
+      document.getElementById('c-size').value = p.size;
+      refreshColorAvailability();
+      recalculate();
+      updatePartPreview();
+    }
+
+    function handlePhotoUpload(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = ev => {
+        uploadedBase64 = ev.target.result.split(',')[1];
+        const img = document.getElementById('photo-preview');
+        img.src = ev.target.result;
+        img.style.display = 'block';
+        document.getElementById('drop-text').textContent = file.name;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function recalculate() {
+      const name = document.getElementById('c-name').value || 'Part';
+      const mat = document.getElementById('c-mat').value;
+      const color = document.getElementById('c-color').value;
+      const infill = Math.min(100, Math.max(10, parseFloat(document.getElementById('c-infill').value) || 20));
+      const qty = Math.max(1, parseInt(document.getElementById('c-qty').value) || 1);
+      const size = Math.max(20, parseFloat(document.getElementById('c-size').value) || 80);
+
+      const infillFactor = 0.28 + (infill / 100) * 0.72;
+      const volCm3 = isCustomGlbLoaded && loadedGlbVolumeCm3
+        ? loadedGlbVolumeCm3 * infillFactor
+        : Math.pow(size / 25, 3) * (0.4 + infill / 140);
+
+      const weight = Math.max(10, Math.round(volCm3 * MAT_DENSITY[mat] * 1.15));
+      const time = Math.max(0.5, +(weight / 24).toFixed(1));
+      const risk = mat === 'ABS' ? 0.14 : (size > 115 ? 0.12 : 0.08);
+      const baseCost = (weight * MAT_RATES[mat]) + (time * 1.2);
+      const unitPrice = baseCost * (1 + risk) * 2.1;
+      const totalPrice = +(unitPrice * qty).toFixed(2);
+
+      currentCalc = { name, mat, color, weight, price: +unitPrice.toFixed(2), totalPrice, time, qty, risk, size };
+
+      document.getElementById('res-price').textContent = `€${totalPrice.toFixed(2)}`;
+      document.getElementById('res-vol').textContent = `${volCm3.toFixed(1)} cm³` + (isCustomGlbLoaded ? ' (GLB)' : '');
+      document.getElementById('res-weight').textContent = `${weight} g`;
+      document.getElementById('res-time').textContent = `${time} h`;
+
+      const alertEl = document.getElementById('rule-alert');
+      const sendBtn = document.getElementById('btn-send-farm');
+      if (size > MAX_PRINTER_MM) {
+        alertEl.className = 'rule-alert error';
+        alertEl.textContent = `Rule 1: Size ${size} mm exceeds printer build volume (${MAX_PRINTER_MM} mm).`;
+        sendBtn.disabled = true;
+      } else if (weight > STANDARD_SPOOL_G) {
+        alertEl.className = 'rule-alert warn';
+        alertEl.textContent = `Rule 2: Part weight (${weight} g) exceeds 1 spool (${STANDARD_SPOOL_G} g). Spool swap will be triggered mid-print.`;
+        sendBtn.disabled = false;
+      } else {
+        alertEl.className = 'rule-alert';
+        alertEl.textContent = '';
+        sendBtn.disabled = false;
+      }
+    }
+
+    async function runAIAnalysis() {
+      const apiKey = document.getElementById('gemini-key').value.trim();
+      const statusEl = document.getElementById('ai-status');
+      if (!apiKey || !uploadedBase64) {
+        statusEl.textContent = 'Mode: Instant Engineering Estimate (Demo)';
+        recalculate();
+        return;
+      }
+      statusEl.textContent = 'Analyzing photo via Gemini Vision...';
+      try {
+        const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: 'Briefly evaluate 3D printing of the part in this photo in English (material, supports, 1 engineering tip).' }, { inline_data: { mime_type: 'image/jpeg', data: uploadedBase64 } }] }]
+          })
+        });
+        const data = await resp.json();
+        document.getElementById('res-notes').textContent = data.candidates?.[0]?.content?.parts?.[0]?.text || 'Analysis complete.';
+        statusEl.textContent = 'Mode: Gemini Vision API (live)';
+      } catch {
+        statusEl.textContent = 'API error — using Demo estimate';
+      }
+      recalculate();
+    }
+
+    function sendToFarm() {
+      recalculate();
+      if (currentCalc.size > MAX_PRINTER_MM) return;
+      for (let i = 0; i < currentCalc.qty; i++) {
+        const orderId = 'ORD-' + Math.floor(100 + Math.random() * 900);
+        const order = {
+          order_id: orderId,
+          name: currentCalc.qty > 1 ? `${currentCalc.name} #${i + 1}` : currentCalc.name,
+          mat: currentCalc.mat, color: currentCalc.color, size: currentCalc.size,
+          weight: currentCalc.weight, price: currentCalc.price,
+          durationSec: Math.max(10, Math.min(45, currentCalc.weight * 0.25))
+        };
+        dispatchOrder(order);
+        postToSheets({
+          action: 'addOrder', order_id: orderId, part_name: order.name,
+          material: order.mat, color: order.color, size_mm: order.size,
+          weight_g: order.weight, price_eur: order.price, status: 'queued'
+        });
+      }
+      switchTab('farm');
+    }
+
+    const partContainer = document.getElementById('part-viewer');
+    const pScene = new THREE.Scene();
+    const pCamera = new THREE.PerspectiveCamera(42, 1, 0.1, 100);
+    pCamera.position.set(2.8, 2.2, 3.2);
+    const pRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    pRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    partContainer.appendChild(pRenderer.domElement);
+    const pControls = new THREE.OrbitControls(pCamera, pRenderer.domElement);
+    pControls.enableDamping = true;
+    pControls.target.set(0, 0.65, 0);
+    pScene.add(new THREE.AmbientLight('#cbd5e1', 0.85));
+    const pKeyLight = new THREE.DirectionalLight('#ffffff', 0.9);
+    pKeyLight.position.set(4, 6, 4);
+    pScene.add(pKeyLight);
+    pScene.add(new THREE.GridHelper(6, 12, '#22d3ee', '#1e293b'));
+    let partGroup = new THREE.Group();
+    pScene.add(partGroup);
+
+    function setPartMode(mode) {
+      partViewMode = mode;
+      document.getElementById('mode-solid').classList.toggle('active', mode === 'solid');
+      document.getElementById('mode-wire').classList.toggle('active', mode === 'wireframe');
+      updatePartPreview();
+    }
+
+    function updatePartPreview() {
+      const colorName = document.getElementById('c-color').value || 'Black';
+      if (isCustomGlbLoaded) {
+        partGroup.traverse(child => {
+          if (child.isMesh && child.material) {
+            child.material.color.set(COLOR_HEX[colorName] || '#22d3ee');
+            child.material.wireframe = (partViewMode === 'wireframe');
+          }
+        });
+        document.getElementById('viewer-hud').textContent = `GLB • ${Math.round(parseFloat(document.getElementById('c-size').value) || 85)} mm • ${colorName} • ${(loadedGlbVolumeCm3 || 0).toFixed(1)} cm³`;
+        return;
+      }
+
+      while (partGroup.children.length > 0) {
+        const obj = partGroup.children.pop();
+        if (obj.geometry) obj.geometry.dispose();
+        if (obj.material) obj.material.dispose();
+      }
+      const matName = document.getElementById('c-mat').value || 'PETG';
+      const sizeMm = Math.max(20, parseFloat(document.getElementById('c-size').value) || 85);
+      const scaleFactor = THREE.MathUtils.clamp(sizeMm / 85, 0.55, 1.6);
+
+      const mat = new THREE.MeshStandardMaterial({
+        color: COLOR_HEX[colorName] || '#22d3ee',
+        roughness: 0.35, metalness: 0.15, wireframe: partViewMode === 'wireframe'
+      });
+
+      if (currentPresetKey === 'bracket') {
+        const base = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.25, 0.9), mat); base.position.y = 0.125;
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.25, 1.15, 0.9), mat); arm.position.set(-0.625, 0.7, 0);
+        const rib = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.6, 0.18), mat); rib.position.set(-0.25, 0.45, 0); rib.rotation.z = Math.PI / 4;
+        partGroup.add(base, arm, rib);
+      } else if (currentPresetKey === 'enclosure') {
+        const box = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.85, 1.1), mat); box.position.y = 0.425;
+        const lid = new THREE.Mesh(new THREE.BoxGeometry(1.46, 0.14, 1.16), mat); lid.position.y = 0.9;
+        partGroup.add(box, lid);
+      } else {
+        const body = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.48, 0.9, 20), mat); body.position.y = 0.45;
+        const head = new THREE.Mesh(new THREE.SphereGeometry(0.36, 20, 16), mat); head.position.y = 1.18;
+        partGroup.add(body, head);
+      }
+      partGroup.scale.setScalar(scaleFactor);
+      document.getElementById('viewer-hud').textContent = `${PRESETS[currentPresetKey].name} • ${Math.round(sizeMm)} mm • ${matName} • ${colorName}`;
+    }
+
+    function onPartViewerResize() {
+      const w = partContainer.clientWidth, h = partContainer.clientHeight;
+      if (!w || !h) return;
+      pCamera.aspect = w / h; pCamera.updateProjectionMatrix(); pRenderer.setSize(w, h);
+    }
+
+    let speedMultiplier = 1, totalDone = 0, totalRevenue = 0;
+    const orderQueue = [];
+
+    const printers = [
+      { id: 1, name: 'P1', support: ['PETG'],             status: 'idle', progress: 0, order: null, spoolId: 'S-01', spoolMat: 'PETG', spoolColor: 'Black', spoolLeft: 820 },
+      { id: 2, name: 'P2', support: ['PETG'],             status: 'idle', progress: 0, order: null, spoolId: 'S-02', spoolMat: 'PETG', spoolColor: 'White', spoolLeft: 950 },
+      { id: 3, name: 'P3', support: ['ABS'],              status: 'idle', progress: 0, order: null, spoolId: 'S-15', spoolMat: 'ABS',  spoolColor: 'Black', spoolLeft: 780 },
+      { id: 4, name: 'P4', support: ['PLA'],              status: 'idle', progress: 0, order: null, spoolId: 'S-13', spoolMat: 'PLA',  spoolColor: 'Green', spoolLeft: 900 },
+      { id: 5, name: 'P5', support: ['PLA','PETG','ABS'], status: 'idle', progress: 0, order: null, spoolId: 'S-08', spoolMat: 'PLA',  spoolColor: 'Black', spoolLeft: 650 },
+      { id: 6, name: 'P6', support: ['PLA','PETG','ABS'], status: 'idle', progress: 0, order: null, spoolId: 'S-04', spoolMat: 'PETG', spoolColor: 'Blue',  spoolLeft: 980 }
+    ];
+
+    function setSpeed(s, btn) {
+      speedMultiplier = s;
+      document.querySelectorAll('.speed-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+    }
+
+    function addLog(msg, type = '') {
+      const box = document.getElementById('log-box');
+      const div = document.createElement('div');
+      div.className = 'log-item ' + type;
+      div.innerHTML = `<span class="log-time">${new Date().toTimeString().slice(0, 8)}</span>${msg}`;
+      box.prepend(div);
+    }
+
+    function supportsMaterial(printer, mat) { return printer.support.includes(mat); }
+
+    function dispatchOrder(order) {
+      const compatibleIdle = printers.filter(p => p.status === 'idle' && supportsMaterial(p, order.mat));
+      if (compatibleIdle.length === 0) {
+        orderQueue.push(order);
+        addLog(`No idle compatible printer for <b>${order.mat}</b>. <b>${order.name}</b> queued.`, 'queue');
+        renderUI();
+        return;
+      }
+      const exact = compatibleIdle.find(p => p.spoolMat === order.mat && p.spoolColor === order.color && p.spoolLeft > 50);
+      startPrint(exact || compatibleIdle[0], order);
+      renderUI();
+    }
+
+    function startPrint(p, order) {
+      p.order = order;
+      p.progress = p.progress || 0;
+      if (p.spoolMat !== order.mat || p.spoolColor !== order.color || p.spoolLeft <= 5) {
+        p.status = 'needs_spool';
+        postToSheets({ action: 'updatePrinter', id: p.id, status: 'needs_spool', current_spool_id: p.spoolId, current_order_id: order.order_id, progress: Math.round(p.progress) }, true);
+        addLog(`<b>${p.name}</b> needs spool swap to <b>${order.mat} (${order.color})</b>.`, 'warn');
+        return;
+      }
+      p.status = 'printing';
+      postToSheets({ action: 'updatePrinter', id: p.id, status: 'printing', current_spool_id: p.spoolId, current_order_id: order.order_id, progress: 0 }, true);
+      postToSheets({ action: 'updateOrder', order_id: order.order_id, status: 'printing' }, true);
+      addLog(`Started <b>${order.name}</b> (${order.weight}g ${order.mat}, ${order.color}) on <b>${p.name}</b>.`);
+      if (p.meshRefs) {
+        p.meshRefs.printMesh.visible = true;
+        p.meshRefs.printMesh.material.color.set(COLOR_HEX[order.color] || '#22d3ee');
+      }
+    }
+
+    function swapSpool(printerId) {
+      const p = printers.find(x => x.id === printerId);
+      if (!p) return;
+      const reqMat = p.order ? p.order.mat : (p.support.length === 1 ? p.support[0] : p.spoolMat);
+      const reqColor = p.order ? p.order.color : p.spoolColor;
+
+      let idx = warehouse.findIndex(s => s.mat === reqMat && s.color === reqColor && s.weight > 50);
+      if (idx === -1) idx = warehouse.findIndex(s => s.mat === reqMat && s.weight > 50);
+      if (idx === -1) {
+        addLog(`No <b>${reqMat}</b> spool available in warehouse! Add one in the Warehouse tab.`, 'err');
+        return;
+      }
+
+      const spool = warehouse.splice(idx, 1)[0];
+      p.spoolId = spool.id; p.spoolMat = spool.mat; p.spoolColor = spool.color; p.spoolLeft = spool.weight;
+      postToSheets({ action: 'updateSpool', id: spool.id, weight_g: Math.round(spool.weight), status: 'in_use' });
+      addLog(`Loaded <b>${spool.id} (${spool.mat}, ${spool.color})</b> on <b>${p.name}</b>.`, 'done');
+
+      if (p.order && p.status === 'needs_spool') {
+        p.status = 'printing';
+        postToSheets({ action: 'updatePrinter', id: p.id, status: 'printing', current_spool_id: p.spoolId, current_order_id: p.order.order_id, progress: Math.round(p.progress) }, true);
+        if (p.meshRefs) {
+          p.meshRefs.printMesh.visible = true;
+          p.meshRefs.printMesh.material.color.set(COLOR_HEX[spool.color] || '#22d3ee');
+        }
+      }
+      renderWarehouse();
+      refreshColorAvailability();
+      renderUI();
+    }
+
+    function clearPrinter(id) {
+      const p = printers.find(x => x.id === id);
+      if (!p || p.status !== 'done') return;
+      p.status = 'idle'; p.progress = 0; p.order = null;
+      if (p.meshRefs) p.meshRefs.printMesh.visible = false;
+      postToSheets({ action: 'updatePrinter', id: p.id, status: 'idle', current_spool_id: p.spoolId, current_order_id: '', progress: 0 });
+      addLog(`Cleared finished part from <b>${p.name}</b>.`, 'done');
+
+      const qIdx = orderQueue.findIndex(o => supportsMaterial(p, o.mat));
+      if (qIdx !== -1) startPrint(p, orderQueue.splice(qIdx, 1)[0]);
+      renderUI();
+    }
+
+    function clearAllDone() { printers.forEach(p => { if (p.status === 'done') clearPrinter(p.id); }); }
+
+    function renderUI() {
+      const container = document.getElementById('printers-ui');
+      container.innerHTML = '';
+      let activeCount = 0, doneCount = 0;
+      printers.forEach(p => {
+        if (p.status === 'printing') activeCount++;
+        if (p.status === 'done') doneCount++;
+        const badgeClass = p.status === 'idle' ? 'b-idle' : p.status === 'printing' ? 'b-printing' : p.status === 'needs_spool' ? 'b-spool' : 'b-done';
+        const statusLabel = p.status === 'idle' ? 'Idle' : p.status === 'printing' ? `${Math.round(p.progress)}%` : p.status === 'needs_spool' ? 'Swap Spool' : 'Done';
+        const capLabel = p.support.length === 3 ? 'ALL' : p.support[0];
+        const card = document.createElement('div');
+        card.className = 'p-card' + (p.status === 'done' ? ' is-done' : '') + (p.status === 'needs_spool' ? ' needs-spool' : '');
+        card.innerHTML = `
+          <div class="p-head"><span>${p.name} <span class="p-cap">(${capLabel})</span></span><span class="badge ${badgeClass}">${statusLabel}</span></div>
+          <div style="color:#d1d5db;font-size:10px;"><span class="swatch" style="background:${COLOR_HEX[p.spoolColor] || '#999'}"></span>${p.spoolMat} • ${Math.round(p.spoolLeft)}g</div>
+          <div style="color:#9ca3af;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${p.order ? p.order.name : 'Waiting for order'}</div>
+          <div class="progress"><div style="width:${p.progress}%;background:${p.status === 'done' ? '#10b981' : p.status === 'needs_spool' ? '#f59e0b' : '#22d3ee'}"></div></div>
+          ${p.status === 'done' ? `<button class="btn-eject" onclick="clearPrinter(${p.id})">Remove Part</button>` : ''}
+          ${p.status === 'needs_spool' ? `<button class="btn-swap" onclick="swapSpool(${p.id})">Swap Spool</button>` : ''}
+        `;
+        container.appendChild(card);
+      });
+      const clearAllBtn = document.getElementById('btn-clear-all');
+      clearAllBtn.disabled = doneCount === 0;
+      clearAllBtn.textContent = `Clear All Done (${doneCount})`;
+      document.getElementById('stat-active').textContent = `${activeCount} / 6`;
+      document.getElementById('stat-queue').textContent = orderQueue.length;
+      document.getElementById('stat-done').textContent = totalDone;
+      document.getElementById('stat-rev').textContent = `€${totalRevenue.toFixed(2)}`;
+    }
+
+    const sceneContainer = document.getElementById('scene-container');
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.Fog('#0b0f17', 12, 28);
+    const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
+    camera.position.set(0, 6.2, 10.5);
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    sceneContainer.appendChild(renderer.domElement);
+    const controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.target.set(0, 1.3, 0);
+    scene.add(new THREE.AmbientLight('#cbd5e1', 0.65));
+    const dirLight = new THREE.DirectionalLight('#ffffff', 0.8);
+    dirLight.position.set(5, 10, 7);
+    scene.add(dirLight);
+    scene.add(new THREE.GridHelper(18, 18, '#1f2937', '#161e2e'));
+
+    function createPrinterMesh(x, z, printerObj) {
+      const group = new THREE.Group();
+      group.position.set(x, 0, z);
+      const table = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.9, 1.6), new THREE.MeshStandardMaterial({ color: '#1e293b' }));
+      table.position.y = 0.45; group.add(table);
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.3, 1.2), new THREE.MeshStandardMaterial({ color: '#111827', transparent: true, opacity: 0.88 }));
+      frame.position.y = 1.55; group.add(frame);
+      const bed = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.05, 0.9), new THREE.MeshStandardMaterial({ color: '#334155' }));
+      bed.position.y = 0.98; group.add(bed);
+      const statusMat = new THREE.MeshBasicMaterial({ color: '#475569' });
+      const statusBar = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.08, 0.08), statusMat);
+      statusBar.position.set(0, 2.24, 0.58); group.add(statusBar);
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.16, 0.18), new THREE.MeshStandardMaterial({ color: '#f59e0b' }));
+      head.position.set(0, 1.8, 0); group.add(head);
+      const printMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, 0.6, 16), new THREE.MeshStandardMaterial({ color: '#22d3ee', roughness: 0.35 }));
+      printMesh.position.y = 1.3; printMesh.visible = false; group.add(printMesh);
+      scene.add(group);
+      printerObj.meshRefs = { statusMat, head, printMesh };
+    }
+
+    const positions = [[-3.1, -1.8], [0, -1.8], [3.1, -1.8], [-3.1, 1.8], [0, 1.8], [3.1, 1.8]];
+    printers.forEach((p, idx) => createPrinterMesh(positions[idx][0], positions[idx][1], p));
+
+    function onWindowResize() {
+      const w = sceneContainer.clientWidth, h = sceneContainer.clientHeight;
+      if (!w || !h) return;
+      camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.setSize(w, h);
+    }
+    window.addEventListener('resize', () => { onWindowResize(); onPartViewerResize(); });
+
+    const clock = new THREE.Clock();
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.1);
+      const elapsed = clock.elapsedTime;
+      let uiDirty = false;
+
+      partGroup.rotation.y += dt * 0.35;
+      pControls.update();
+      if (partContainer.clientWidth > 0) pRenderer.render(pScene, pCamera);
+
+      printers.forEach((p, i) => {
+        const refs = p.meshRefs;
+        if (!refs) return;
+        if (p.status === 'idle') {
+          refs.statusMat.color.set('#475569');
+          refs.head.position.y = THREE.MathUtils.lerp(refs.head.position.y, 1.8, 0.08);
+        } else if (p.status === 'needs_spool') {
+          refs.statusMat.color.set('#f59e0b');
+        } else if (p.status === 'printing') {
+          refs.statusMat.color.set('#22d3ee');
+          const dPct = (dt * speedMultiplier / p.order.durationSec) * 100;
+          const gramsNeeded = (dPct / 100) * p.order.weight;
+
+          if (p.spoolLeft <= gramsNeeded) {
+            p.progress = Math.min(99, p.progress + (p.spoolLeft / p.order.weight) * 100);
+            p.spoolLeft = 0; p.status = 'needs_spool';
+            postToSheets({ action: 'updateSpool', id: p.spoolId, weight_g: 0, status: 'empty' }, true);
+            postToSheets({ action: 'updatePrinter', id: p.id, status: 'needs_spool', current_spool_id: p.spoolId, current_order_id: p.order.order_id, progress: Math.round(p.progress) }, true);
+            addLog(`<b>${p.name}</b> ran out of filament!`, 'warn');
+            uiDirty = true; return;
+          }
+
+          p.spoolLeft -= gramsNeeded;
+          p.progress += dPct;
+          const frac = Math.min(p.progress / 100, 1);
+          refs.head.position.x = Math.sin(elapsed * 8 + i) * 0.22;
+          refs.head.position.z = Math.cos(elapsed * 6 + i) * 0.22;
+          refs.head.position.y = 1.08 + frac * 0.58;
+          refs.printMesh.scale.y = Math.max(0.05, frac);
+          refs.printMesh.position.y = 1.0 + frac * 0.3;
+
+          if (p.progress >= 100) {
+            p.progress = 100; p.status = 'done'; totalDone++; totalRevenue += p.order.price;
+            postToSheets({ action: 'updateOrder', order_id: p.order.order_id, status: 'done' });
+            postToSheets({ action: 'updateSpool', id: p.spoolId, weight_g: Math.round(p.spoolLeft), status: 'in_use' }, true);
+            postToSheets({ action: 'updatePrinter', id: p.id, status: 'done', current_spool_id: p.spoolId, current_order_id: p.order.order_id, progress: 100 }, true);
+            addLog(`<b>${p.name}</b> completed <b>${p.order.name}</b>. Click "Remove Part".`, 'done');
+          }
+          uiDirty = true;
+        } else if (p.status === 'done') {
+          refs.statusMat.color.set('#10b981');
+          refs.head.position.y = THREE.MathUtils.lerp(refs.head.position.y, 1.95, 0.08);
+        }
+      });
+
+      if (uiDirty) renderUI();
+      controls.update();
+      if (sceneContainer.clientWidth > 0) renderer.render(scene, camera);
+    }
+
+    const savedUrl = localStorage.getItem('smart_farm_sheets_url');
+    if (savedUrl) {
+      document.getElementById('sheets-url').value = savedUrl;
+      syncFromSheets();
+    }
+    refreshColorAvailability();
+    recalculate();
+    updatePartPreview();
+    renderWarehouse();
+    renderUI();
+    onPartViewerResize();
+    onWindowResize();
+    animate();
+  </script>
+</body>
+</html>
